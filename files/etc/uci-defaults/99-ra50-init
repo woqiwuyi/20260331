@@ -1,0 +1,9 @@
+#!/bin/sh
+# RA50 first-boot init (breeze303 ALL cloud build)
+uci set system.@system[0].hostname='RA50'
+uci set system.@system[0].timezone='CST-8'
+uci set system.@system[0].zonename='Asia/Shanghai'
+uci commit system
+uci set network.lan.ipv6='0' 2>/dev/null
+uci commit network 2>/dev/null
+exit 0

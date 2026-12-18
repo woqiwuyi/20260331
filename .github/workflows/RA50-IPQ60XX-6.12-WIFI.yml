@@ -1,0 +1,136 @@
+name: RA50-IPQ60XX-6.12-WIFI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ ra50-build ]
+
+env:
+  REPO_URL: https://github.com/LiBwrt/openwrt-6.x.git
+  REPO_BRANCH: main-nss
+  CONFIG_FILE: configs/ipq60xx-6.12-wifi.config
+  DIY_SCRIPT: libwrt.sh
+  CACHE_TOOLCHAIN: true
+  UPLOAD_BIN_DIR: false
+  FIRMWARE_RELEASE: false
+  FIRMWARE_TAG: RA50-IPQ60XX-6.12-WIFI
+  TZ: Asia/Shanghai
+
+jobs:
+  Build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+    - name: Check Server Performance
+      run: |
+        echo "CPU:" && grep -m1 'model name' /proc/cpuinfo
+        echo "MEM:" && free -h
+        df -hT
+
+    - name: Initialization Environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+        sudo -E apt -yqq install dos2unix
+        sudo -E apt -yqq install libfuse-dev
+        sudo -E apt -yqq autoremove --purge
+        sudo -E apt -yqq clean
+        sudo timedatectl set-timezone "$TZ"
+
+    - name: Combine Disks
+      uses: easimon/maximize-build-space@master
+      with:
+        swap-size-mb: 1024
+        temp-reserve-mb: 100
+        root-reserve-mb: 1024
+
+    - name: Checkout
+      uses: actions/checkout@main
+
+    - name: Fetch upstream config and DIY script
+      run: |
+        mkdir -p configs
+        CFG=https://raw.githubusercontent.com/breeze303/openwrt-ci/main/configs/ipq60xx-6.12-wifi.config
+        CFG_ALT=https://cdn.jsdelivr.net/gh/breeze303/openwrt-ci@main/configs/ipq60xx-6.12-wifi.config
+        curl -fsSL "$CFG" -o configs/ipq60xx-6.12-wifi.config || curl -fsSL "$CFG_ALT" -o configs/ipq60xx-6.12-wifi.config
+        curl -fsSL https://raw.githubusercontent.com/breeze303/openwrt-ci/main/libwrt.sh -o libwrt.sh || curl -fsSL https://cdn.jsdelivr.net/gh/breeze303/openwrt-ci@main/libwrt.sh -o libwrt.sh
+        echo "--- config target ---"
+        grep -E 'CONFIG_TARGET_(qualcommax|DEVICE_.*redmi_ax5-jdcloud)' configs/ipq60xx-6.12-wifi.config | head
+        test -s configs/ipq60xx-6.12-wifi.config
+
+    - name: Clone Source Code
+      run: |
+        git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+        cd openwrt
+        echo "OPENWRT_PATH=$PWD" >> $GITHUB_ENV
+        VERSION_INFO=$(git show -s --date=short --format="%an / %cd / %s")
+        echo "VERSION_INFO=$VERSION_INFO" >> $GITHUB_ENV
+
+    - name: Generate Variables
+      run: |
+        cp $CONFIG_FILE $OPENWRT_PATH/.config
+        cd $OPENWRT_PATH
+        make defconfig > /dev/null 2>&1
+        echo "SOURCE_REPO=openwrt-6.x" >> $GITHUB_ENV
+        echo "DEVICE_TARGET=qualcommax" >> $GITHUB_ENV
+        echo "DEVICE_SUBTARGET=ipq60xx" >> $GITHUB_ENV
+
+    - name: Cache Toolchain
+      if: env.CACHE_TOOLCHAIN == 'true'
+      uses: HiGarfield/cachewrtbuild@main
+      with:
+        ccache: false
+        mixkey: ra50-main-nss
+        prefix: ${{ env.OPENWRT_PATH }}
+
+    - name: Install Feeds
+      run: |
+        cd $OPENWRT_PATH
+        ./scripts/feeds update -a
+        git clone --depth 1 https://github.com/sbwml/openwrt_pkgs.git package/new/custom
+        mv package/new/custom/luci-app-netspeedtest  package/new
+        mv package/new/custom/speedtest-cli package/new
+        rm -rf package/new/custom
+        ./scripts/feeds install -a
+
+    - name: Load Custom Configuration
+      run: |
+        [ -e files ] && mv files $OPENWRT_PATH/files
+        [ -e $CONFIG_FILE ] && mv $CONFIG_FILE $OPENWRT_PATH/.config
+        chmod +x $DIY_SCRIPT
+        cd $OPENWRT_PATH
+        $GITHUB_WORKSPACE/$DIY_SCRIPT
+
+    - name: Download DL Package
+      run: |
+        cd $OPENWRT_PATH
+        make defconfig
+        make download -j8 || make download -j1 V=s
+
+    - name: Compile Firmware
+      id: compile
+      run: |
+        cd $OPENWRT_PATH
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 V=s
+        echo "status=success" >> $GITHUB_OUTPUT
+        echo "FILE_DATE=$(date +%Y.%m.%d)" >> $GITHUB_ENV
+
+    - name: Organize Files
+      if: steps.compile.outputs.status == 'success'
+      run: |
+        cd $OPENWRT_PATH/bin/targets/qualcommax/ipq60xx
+        ls -lh
+        cat sha256sums 2>/dev/null || true
+        echo "FIRMWARE_PATH=$PWD" >> $GITHUB_ENV
+
+    - name: Upload Firmware To Artifact
+      if: steps.compile.outputs.status == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: RA50-6.12-WIFI-${{ env.FILE_DATE }}
+        path: ${{ env.FIRMWARE_PATH }}
+        if-no-files-found: error
+        retention-days: 30
