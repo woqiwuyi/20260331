@@ -6,8 +6,8 @@ on:
     branches: [ ra50-build ]
 
 env:
-  REPO_URL: https://github.com/LiBwrt/openwrt-6.x.git
-  REPO_BRANCH: main-nss
+  REPO_URL: https://github.com/LiBwrt/LibWrt.git
+  REPO_BRANCH: 25.12-nss
   CONFIG_FILE: configs/ipq60xx-6.12-wifi.config
   DIY_SCRIPT: libwrt.sh
   CACHE_TOOLCHAIN: true
@@ -70,6 +70,7 @@ jobs:
 
     - name: Clone Source Code
       run: |
+        df -hT $GITHUB_WORKSPACE
         git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
         cd openwrt
         echo "OPENWRT_PATH=$PWD" >> $GITHUB_ENV
@@ -81,7 +82,7 @@ jobs:
         cp $CONFIG_FILE $OPENWRT_PATH/.config
         cd $OPENWRT_PATH
         make defconfig > /dev/null 2>&1
-        echo "SOURCE_REPO=openwrt-6.x" >> $GITHUB_ENV
+        echo "SOURCE_REPO=LibWrt" >> $GITHUB_ENV
         echo "DEVICE_TARGET=qualcommax" >> $GITHUB_ENV
         echo "DEVICE_SUBTARGET=ipq60xx" >> $GITHUB_ENV
 
@@ -90,7 +91,7 @@ jobs:
       uses: HiGarfield/cachewrtbuild@main
       with:
         ccache: false
-        mixkey: ra50-main-nss
+        mixkey: libwrt-25.12-nss-ra50
         prefix: ${{ env.OPENWRT_PATH }}
 
     - name: Install Feeds
