@@ -18,7 +18,7 @@ env:
 
 jobs:
   Build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
 
     steps:
@@ -26,13 +26,19 @@ jobs:
       run: |
         echo "CPU:" && grep -m1 'model name' /proc/cpuinfo
         echo "MEM:" && free -h
+        echo "OS:" && . /etc/os-release && echo "$PRETTY_NAME / $VERSION_CODENAME"
         df -hT
 
     - name: Initialization Environment
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+        echo "=== init diagnostics ==="
+        whoami
+        uname -m
+        . /etc/os-release && echo "CODENAME=$VERSION_CODENAME"
+        curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh -o /tmp/init_env.sh
+        sudo bash /tmp/init_env.sh || { echo "INIT SCRIPT FAILED"; exit 1; }
         sudo -E apt -yqq install dos2unix
         sudo -E apt -yqq install libfuse-dev
         sudo -E apt -yqq autoremove --purge
